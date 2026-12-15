@@ -14,7 +14,7 @@ RUN apk add --no-cache curl ca-certificates && \
 # frame / resolution fixes. The Kinesis patch closes the PeerConnection when
 # a KVS dial fails. The Pion upgrades fix the Wyze KVS WebRTC DTLS
 # handshake (no video on the OG garage cameras with the older stack).
-FROM golang:1.26.4-alpine AS go2rtc-build
+FROM golang:1.27.5-alpine AS go2rtc-build
 RUN apk add --no-cache git ca-certificates
 ARG GO2RTC_VERSION=1.9.15
 ARG TARGETARCH
@@ -38,7 +38,7 @@ RUN git -c advice.detachedHead=false clone --quiet --depth 1 \
     go build -buildvcs=false -ldflags="-s -w" -trimpath -o /go2rtc .
 
 # ── Stage 3: Build Go binaries ───────────────────────────────────────────────
-FROM golang:1.26.4-alpine AS builder
+FROM golang:1.27.5-alpine AS builder
 RUN apk add --no-cache git ca-certificates
 WORKDIR /src
 COPY go.mod go.sum ./
