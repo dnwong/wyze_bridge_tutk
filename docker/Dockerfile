@@ -1,29 +1,36 @@
-# ── Stage 1: Fetch go2rtc binary + video-rtc.js ─────────────────────────────
+# ── Stage 1: Fetch video-rtc.js ──────────────────────────────────────────────
 FROM alpine:3.21 AS go2rtc-fetch
 ARG GO2RTC_VERSION=1.9.14
-ARG TARGETARCH
-# BuildKit sets TARGETARCH; the legacy builder and some GUI builds
-# (Portainer, NAS apps) don't, so fall back to the arch we're running on.
 RUN apk add --no-cache curl ca-certificates && \
-    ARCH=${TARGETARCH}; \
-    if [ -z "$ARCH" ]; then \
-      case "$(uname -m)" in \
-        x86_64) ARCH=amd64 ;; \
-        aarch64) ARCH=arm64 ;; \
-        armv7l|armv6l) ARCH=arm ;; \
-        *) ARCH="$(uname -m)" ;; \
-      esac; \
-    fi; \
-    if [ "$ARCH" = "arm" ]; then ARCH="arm"; fi; \
-    curl -fsSL \
-      "https://github.com/AlexxIT/go2rtc/releases/download/v${GO2RTC_VERSION}/go2rtc_linux_${ARCH}" \
-      -o /go2rtc && \
-    chmod +x /go2rtc && \
     curl -fsSL \
       "https://github.com/AlexxIT/go2rtc/raw/v${GO2RTC_VERSION}/www/video-rtc.js" \
       -o /video-rtc.js
 
-# ── Stage 2: Build Go binary ──────────────────────────────────────────────────
+# ── Stage 2: Build patched go2rtc ────────────────────────────────────────────
+# Fork-only change: go2rtc is built from the v1.9.14 source with the
+# PR #2399 patch (docker/pr2399.diff) applied. The patch adds WYZEDB3
+# (Wyze Video Doorbell v1) DTLS handshake / frame / resolution fixes.
+# Without it the stock release binary fails the doorbell's DTLS handshake
+# with Alert Fatal: HandshakeFailure.
+FROM golang:1.26.4-alpine AS go2rtc-build
+RUN apk add --no-cache git ca-certificates
+ARG GO2RTC_VERSION=1.9.14
+ARG TARGETARCH
+WORKDIR /src
+COPY docker/pr2399.diff /tmp/pr2399.diff
+RUN git -c advice.detachedHead=false clone --quiet --depth 1 \
+        --branch "v${GO2RTC_VERSION}" https://github.com/AlexxIT/go2rtc.git . && \
+    git apply /tmp/pr2399.diff && \
+    ARCH="${TARGETARCH:-$(uname -m)}" && \
+    case "$ARCH" in \
+      x86_64) ARCH=amd64 ;; \
+      aarch64) ARCH=arm64 ;; \
+      armv7l|armv6l) ARCH=arm ;; \
+    esac && \
+    CGO_ENABLED=0 GOOS=linux GOARCH="$ARCH" \
+    go build -buildvcs=false -ldflags="-s -w" -trimpath -o /go2rtc .
+
+# ── Stage 3: Build Go binaries ───────────────────────────────────────────────
 FROM golang:1.26.4-alpine AS builder
 RUN apk add --no-cache git ca-certificates
 WORKDIR /src
@@ -47,7 +54,7 @@ RUN CGO_ENABLED=0 GOOS=linux \
     go build -ldflags="-s -w" \
     -o /gwell-proxy ./cmd/gwell-proxy
 
-# ── Stage 3: Runtime ──────────────────────────────────────────────────────────
+# ── Stage 4: Runtime ─────────────────────────────────────────────────────────
 FROM alpine:3.21
 # ffmpeg is used by two things in this image:
 #   1. go2rtc's /api/frame.jpeg snapshot endpoint (JPEG frame extraction)
@@ -60,9 +67,9 @@ FROM alpine:3.21
 RUN apk add --no-cache ca-certificates tzdata ffmpeg && \
     mkdir -p /config /media/snapshots /media/recordings
 
-COPY --from=builder      /wyze-bridge   /usr/local/bin/wyze-bridge
-COPY --from=builder      /gwell-proxy   /usr/local/bin/gwell-proxy
-COPY --from=go2rtc-fetch /go2rtc        /usr/local/bin/go2rtc
+COPY --from=builder       /wyze-bridge   /usr/local/bin/wyze-bridge
+COPY --from=builder       /gwell-proxy   /usr/local/bin/gwell-proxy
+COPY --from=go2rtc-build  /go2rtc        /usr/local/bin/go2rtc
 
 EXPOSE 5080
 EXPOSE 1984

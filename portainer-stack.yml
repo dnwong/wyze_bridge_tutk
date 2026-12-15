@@ -1,0 +1,71 @@
+# Portainer stack for the patched Wyze Bridge image.
+#
+# Image: ghcr.io/dnwong/wyze_bridge_tutk:latest
+# Built and pushed by GitHub Actions on every push to main
+# (.github/workflows/publish-image.yml). Includes the go2rtc PR #2399
+# patch for the WYZEDB3 doorbell DTLS handshake.
+#
+# Deploy in Portainer:
+#   1. Stacks -> Add stack -> name it (for example wyze-bridge).
+#   2. Paste this file into the Web editor.
+#   3. Add these environment variables in the "Environment variables"
+#      section: WYZE_EMAIL, WYZE_PASSWORD, WYZE_API_ID, WYZE_API_KEY,
+#      BRIDGE_IP (LAN IP of the Docker host). Optional: WYZE_TOTP_KEY,
+#      TZ.
+#   4. Deploy the stack, then open http://<docker-host>:5080.
+#
+# If ghcr.io/dnwong/wyze_bridge_tutk is private, either set the package
+# to public in GitHub (Packages -> wyze_bridge_tutk -> Package settings
+# -> Change visibility), or add a registry in Portainer
+# (Registries -> Add registry -> Custom registry, URL ghcr.io, username
+# your GitHub user, password a GitHub token with read:packages).
+#
+# Host networking is on by default. TUTK cameras and doorbells need it
+# so the camera's UDP reply reaches the bridge without Docker NAT
+# dropping it. The Docker host must be on the same LAN as the cameras
+# (directly or by routing).
+
+services:
+  wyze-bridge:
+    image: ghcr.io/dnwong/wyze_bridge_tutk:latest
+    container_name: wyze-bridge
+    restart: unless-stopped
+    network_mode: host
+    # If host networking is not possible (for example Docker Desktop on
+    # Windows/Mac), remove `network_mode: host` above and uncomment:
+    # ports:
+    #   - "5080:5080"       # WebUI + REST API
+    #   - "1984:1984"       # go2rtc API (optional)
+    #   - "8554:8554"       # RTSP
+    #   - "8888:8888"       # HLS
+    #   - "8889:8889"       # WebRTC HTTP
+    #   - "8189:8189/udp"   # WebRTC ICE
+    volumes:
+      - wyze-config:/config   # state file, go2rtc.yaml, WebUI settings
+      - wyze-media:/media     # snapshots and recordings
+      # To keep data in a host folder instead, remove the two lines above
+      # and use, for example:
+      # - /volume1/docker/wyze-bridge/config:/config
+      # - /volume1/docker/wyze-bridge/media:/media
+    environment:
+      - TZ=${TZ:-America/New_York}
+      # ── Wyze credentials (required) ──────────────────────────
+      - WYZE_EMAIL=${WYZE_EMAIL}
+      - WYZE_PASSWORD=${WYZE_PASSWORD}
+      - WYZE_API_ID=${WYZE_API_ID}
+      - WYZE_API_KEY=${WYZE_API_KEY}
+      - WYZE_TOTP_KEY=${WYZE_TOTP_KEY:-}
+      # ── Bridge ───────────────────────────────────────────────
+      # LAN IP of the Docker host. Needed for in-browser WebRTC
+      # playback and for LAN discovery of the cameras.
+      - BRIDGE_IP=${BRIDGE_IP}
+      # - LOG_LEVEL=info
+      # - BRIDGE_AUTH=true
+      # - BRIDGE_USERNAME=${BRIDGE_USERNAME:-wyze}
+      # - BRIDGE_PASSWORD=${BRIDGE_PASSWORD:-}
+      # - STREAM_AUTH=${STREAM_AUTH:-}
+      # - RECORD_ALL=false
+
+volumes:
+  wyze-config:
+  wyze-media:
