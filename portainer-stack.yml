@@ -59,6 +59,9 @@ services:
       # LAN IP of the Docker host. Needed for in-browser WebRTC
       # playback and for LAN discovery of the cameras.
       - BRIDGE_IP=${BRIDGE_IP}
+      # Pin LAN IPs for office_window, garage_2_attic, and garage_2_upstairs
+      # so they stream direct, not via relay.
+      - GWELL_LAN_IPS=GW_WC_80482CBEE6BE=192.168.10.77,GW_GC1_D03F277F4699=192.168.10.214,GW_GC1_D03F2775329D=192.168.10.138
       # - LOG_LEVEL=info
       # - BRIDGE_AUTH=true
       # - BRIDGE_USERNAME=${BRIDGE_USERNAME:-wyze}

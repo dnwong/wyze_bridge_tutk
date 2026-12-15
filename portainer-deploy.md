@@ -2,7 +2,7 @@
 
 This guide uses `portainer-stack.yml` and the image
 `ghcr.io/dnwong/wyze_bridge_tutk:latest`. GitHub Actions builds the image
-with the go2rtc PR #2399 patch. The patch fixes the DTLS handshake for
+with the go2rtc PR #2399 patch (and newer Pion WebRTC/DTLS fixes). The patch fixes the DTLS handshake for
 the WYZEDB3 front door camera.
 
 ## Before you start
@@ -42,7 +42,7 @@ the WYZEDB3 front door camera.
    `"version":"dev-<sha7>"`. The version must match the commit that
    built the image. A newer `dev-...` value is also correct.
 2. Open `http://<docker-host>:5080/api/version`.
-   It shows `version` and `go2rtc_version: 1.9.14`.
+   It shows `version` and `go2rtc_version: 1.9.15`.
 3. In Portainer, open **Containers -> wyze-bridge -> Inspect**.
    The image must be `ghcr.io/dnwong/wyze_bridge_tutk:latest`.
 
@@ -101,7 +101,7 @@ link. This is not caused by the image.
   the Docker host is reachable on your LAN. Host mode needs no `ports:`
   section.
 - **Front door still fails the handshake:** check that `/api/health`
-  shows the new `dev-...` version and that `go2rtc_version` is `1.9.14`.
+  shows the new `dev-...` version and that `go2rtc_version` is `1.9.15`.
   Then look for the `DTLS` lines in the log.
 - **Cameras work, then drop:** this is usually a Wi-Fi problem, not the
   image.

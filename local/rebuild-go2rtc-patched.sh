@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Rebuild go2rtc v1.9.14 with the WYZEDB3 doorbell fixes from PR #2399
-# (saved in local/pr2399.diff) and install it as ./go2rtc.exe.
+# Rebuild go2rtc v1.9.15 with the WYZEDB3 doorbell fixes from PR #2399
+# (saved in local/pr2399.diff), the KVS PeerConnection close fix
+# (docker/go2rtc-kinesis-close.patch), newer Pion WebRTC/DTLS packages
+# (fixes Wyze streaming), and install it as ./go2rtc.exe.
 #
 # Usage (from anywhere):
 #   bash local/rebuild-go2rtc-patched.sh
@@ -15,10 +17,15 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 DIFF="$SCRIPT_DIR/pr2399.diff"
+KINESIS_PATCH="$ROOT/docker/go2rtc-kinesis-close.patch"
 OUT="$SCRIPT_DIR/go2rtc-patched.exe"
 
 if [ ! -f "$DIFF" ]; then
     echo "Missing patch file: $DIFF" >&2
+    exit 1
+fi
+if [ ! -f "$KINESIS_PATCH" ]; then
+    echo "Missing patch file: $KINESIS_PATCH" >&2
     exit 1
 fi
 
@@ -34,11 +41,17 @@ fi
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-echo "Cloning go2rtc v1.9.14..."
-git -c advice.detachedHead=false clone --quiet --depth 1 --branch v1.9.14 https://github.com/AlexxIT/go2rtc.git "$TMP/src"
+echo "Cloning go2rtc v1.9.15..."
+git -c advice.detachedHead=false clone --quiet --depth 1 --branch v1.9.15 https://github.com/AlexxIT/go2rtc.git "$TMP/src"
 
 echo "Applying PR #2399 patch..."
 git -C "$TMP/src" apply "$DIFF"
+
+echo "Applying KVS PeerConnection close patch..."
+git -C "$TMP/src" apply "$KINESIS_PATCH"
+
+echo "Updating Pion WebRTC/DTLS packages..."
+(cd "$TMP/src" && "$GO" get github.com/pion/dtls/v3@v3.1.16 github.com/pion/ice/v4@v4.4.10 github.com/pion/webrtc/v4@v4.2.29)
 
 echo "Building patched go2rtc.exe..."
 (cd "$TMP/src" && GOOS=windows GOARCH=amd64 "$GO" build -buildvcs=false -ldflags "-s -w" -trimpath -o "$OUT" .)

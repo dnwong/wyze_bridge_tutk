@@ -1,0 +1,17 @@
+diff --git a/internal/webrtc/kinesis.go b/internal/webrtc/kinesis.go
+index 8bfaeb9..d35d69d 100644
+--- a/internal/webrtc/kinesis.go
++++ b/internal/webrtc/kinesis.go
+@@ -68,6 +68,12 @@ func kinesisClient(
+ 		return nil, err
+ 	}
+ 
++	defer func() {
++		if err != nil {
++			_ = pc.Close()
++		}
++	}()
++
+ 	// protect from sending ICE candidate before Offer
+ 	var sendOffer core.Waiter
+ 

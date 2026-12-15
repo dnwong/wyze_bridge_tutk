@@ -1,26 +1,33 @@
 # ── Stage 1: Fetch video-rtc.js ──────────────────────────────────────────────
 FROM alpine:3.21 AS go2rtc-fetch
-ARG GO2RTC_VERSION=1.9.14
+ARG GO2RTC_VERSION=1.9.15
 RUN apk add --no-cache curl ca-certificates && \
     curl -fsSL \
       "https://github.com/AlexxIT/go2rtc/raw/v${GO2RTC_VERSION}/www/video-rtc.js" \
       -o /video-rtc.js
 
 # ── Stage 2: Build patched go2rtc ────────────────────────────────────────────
-# Fork-only change: go2rtc is built from the v1.9.14 source with the
-# PR #2399 patch (docker/pr2399.diff) applied. The patch adds WYZEDB3
-# (Wyze Video Doorbell v1) DTLS handshake / frame / resolution fixes.
-# Without it the stock release binary fails the doorbell's DTLS handshake
-# with Alert Fatal: HandshakeFailure.
+# Fork-only change: go2rtc is built from the v1.9.15 source with the
+# PR #2399 patch (docker/pr2399.diff), the KVS PeerConnection close fix
+# (docker/go2rtc-kinesis-close.patch), and newer Pion WebRTC/DTLS
+# packages. PR #2399 adds WYZEDB3 (Wyze Video Doorbell v1) DTLS handshake /
+# frame / resolution fixes. The Kinesis patch closes the PeerConnection when
+# a KVS dial fails. The Pion upgrades fix the Wyze KVS WebRTC DTLS
+# handshake (no video on the OG garage cameras with the older stack).
 FROM golang:1.26.4-alpine AS go2rtc-build
 RUN apk add --no-cache git ca-certificates
-ARG GO2RTC_VERSION=1.9.14
+ARG GO2RTC_VERSION=1.9.15
 ARG TARGETARCH
 WORKDIR /src
 COPY docker/pr2399.diff /tmp/pr2399.diff
+COPY docker/go2rtc-kinesis-close.patch /tmp/go2rtc-kinesis-close.patch
 RUN git -c advice.detachedHead=false clone --quiet --depth 1 \
         --branch "v${GO2RTC_VERSION}" https://github.com/AlexxIT/go2rtc.git . && \
     git apply /tmp/pr2399.diff && \
+    git apply /tmp/go2rtc-kinesis-close.patch && \
+    go get github.com/pion/dtls/v3@v3.1.16 \
+           github.com/pion/ice/v4@v4.4.10 \
+           github.com/pion/webrtc/v4@v4.2.29 && \
     ARCH="${TARGETARCH:-$(uname -m)}" && \
     case "$ARCH" in \
       x86_64) ARCH=amd64 ;; \
