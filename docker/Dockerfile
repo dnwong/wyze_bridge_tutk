@@ -1,5 +1,5 @@
 # ── Stage 1: Fetch video-rtc.js ──────────────────────────────────────────────
-FROM alpine:3.21 AS go2rtc-fetch
+FROM alpine:3.25 AS go2rtc-fetch
 ARG GO2RTC_VERSION=1.9.15
 RUN apk add --no-cache curl ca-certificates && \
     curl -fsSL \
@@ -62,7 +62,7 @@ RUN CGO_ENABLED=0 GOOS=linux \
     -o /gwell-proxy ./cmd/gwell-proxy
 
 # ── Stage 4: Runtime ─────────────────────────────────────────────────────────
-FROM alpine:3.21
+FROM alpine:3.25
 # ffmpeg is used by two things in this image:
 #   1. go2rtc's /api/frame.jpeg snapshot endpoint (JPEG frame extraction)
 #   2. the optional gwell-proxy sidecar, which spawns an ffmpeg subprocess
