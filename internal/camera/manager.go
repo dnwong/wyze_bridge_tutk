@@ -490,6 +490,9 @@ func (m *Manager) HealthCheck(ctx context.Context) {
 		// go2rtc like everything else, so they are polled like
 		// everything else; streamSourceFor is what decides.
 		if _, protocol := m.streamSourceFor(cam); protocol == "gwell" {
+			// Still track the video badge from the proxy's published
+			// bytes, without the state/restart handling above.
+			m.observeGwellVideo(cam, streams[cam.Name()], now)
 			continue
 		}
 

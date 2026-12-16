@@ -203,6 +203,55 @@ func TestHealthCheck_TracksVideoStatus(t *testing.T) {
 	}
 }
 
+func TestHealthCheck_GwellVideoBadgeClearsWithoutStateChange(t *testing.T) {
+	// HealthCheck skips the state checks for Gwell P2P cameras, which
+	// also skipped the video poll: a stream error left the badge on NO
+	// VIDEO even while video flowed. The poll now updates the badge from
+	// go2rtc's bytes without changing state or restarting the stream.
+	mock, api := newFlowMock(t)
+	cfg := &config.Config{Quality: "hd", Audio: true, CamOverrides: map[string]config.CamOverride{}, RefreshInterval: time.Hour}
+	mgr := NewManager(cfg, wyzeapi.NewClient(wyzeapi.Credentials{}, "test", zerolog.Nop()), api, zerolog.Nop())
+	cam := NewCamera(wyzeapi.CameraInfo{Name: "office_window", Model: "GW_WC", MAC: "GW_WC_AABBCCDDEE01", LanIP: "192.168.10.77"}, "hd", true, false)
+	cam.SetState(StateStreaming)
+	mgr.cameras[cam.Name()] = cam
+	var restarts int
+	mgr.OnStreamRestart(func(c *Camera, reason string) { restarts++ })
+	ctx := context.Background()
+
+	mock.set("office_window", true, 1, 1000)
+	mgr.RecordStreamError(ctx, "office_window", "unknown error")
+	if cam.Video() != VideoNoVideo {
+		t.Fatalf("setup: video = %v, want no_video", cam.Video())
+	}
+
+	// Bytes move: live again, state untouched, no stream restart.
+	mock.set("office_window", true, 1, 5000)
+	mgr.HealthCheck(ctx)
+	if cam.Video() != VideoLive {
+		t.Errorf("after flowing bytes video = %v, want live", cam.Video())
+	}
+	if cam.Snapshot().LastVideo.IsZero() {
+		t.Error("last_video should be stamped")
+	}
+	if cam.GetState() != StateStreaming {
+		t.Errorf("state changed to %v", cam.GetState())
+	}
+	if restarts != 0 {
+		t.Errorf("gwell poll restarted the stream %d times", restarts)
+	}
+
+	// Bytes stop with a consumer attached: no_video after two polls,
+	// still with no state change and no restart.
+	mgr.HealthCheck(ctx)
+	mgr.HealthCheck(ctx)
+	if cam.Video() != VideoNoVideo {
+		t.Errorf("frozen gwell stream = %v, want no_video", cam.Video())
+	}
+	if cam.GetState() != StateStreaming || restarts != 0 {
+		t.Errorf("frozen gwell stream must not restart or change state")
+	}
+}
+
 func TestRecordStreamError(t *testing.T) {
 	// A go2rtc stream error lands on the camera and flips it to no_video.
 	// A TUTK discovery timeout also kicks one LAN recheck (not two inside
@@ -459,8 +508,9 @@ func TestHealthCheck_PollsTheDoorbellsAndSkipsGwellP2P(t *testing.T) {
 	// front_door on the NAS read "no video / last video never" while
 	// go2rtc was pulling 35MB from it: the poll skipped every Gwell
 	// model, and the Doorbell Duo is Gwell by lineage but streams over
-	// WebRTC through go2rtc. Only a camera gwell-proxy feeds gets the
-	// skip, and it keeps it even with no producer in go2rtc's table.
+	// WebRTC through go2rtc. A camera gwell-proxy feeds only gets the
+	// video-only poll: no state error even with no producer in go2rtc's
+	// table, and no stream restart either.
 	mock, api := newFlowMock(t)
 	cfg := &config.Config{Quality: "hd", Audio: true, CamOverrides: map[string]config.CamOverride{}, RefreshInterval: time.Hour, GwellEnabled: true}
 	mgr := NewManager(cfg, wyzeapi.NewClient(wyzeapi.Credentials{}, "test", zerolog.Nop()), api, zerolog.Nop())
@@ -479,7 +529,7 @@ func TestHealthCheck_PollsTheDoorbellsAndSkipsGwellP2P(t *testing.T) {
 	if bell.Video() != VideoLive {
 		t.Errorf("doorbell video = %v, want live", bell.Video())
 	}
-	if window.GetState() != StateStreaming || window.Video() != VideoUnknown {
-		t.Errorf("gwell-proxy camera: state=%v video=%v, want streaming and unpolled", window.GetState(), window.Video())
+	if window.GetState() != StateStreaming || window.Video() != VideoIdle {
+		t.Errorf("gwell-proxy camera: state=%v video=%v, want streaming and idle (no producer yet)", window.GetState(), window.Video())
 	}
 }

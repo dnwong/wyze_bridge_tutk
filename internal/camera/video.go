@@ -160,7 +160,33 @@ func (m *Manager) OnStreamError(fn func(cam *Camera, msg string)) {
 // observeVideo is HealthCheck's per-camera step: fold the stream's
 // producer counters into the camera and announce any change.
 func (m *Manager) observeVideo(cam *Camera, info *go2rtcmgr.StreamInfo, now time.Time) {
-	connected, consumers, bytes, hasVideo := false, 0, 0, false
+	old, cur, connected, consumers := m.foldVideo(cam, info, now)
+	hasVideo := connected
+	if info != nil {
+		if _, known := info.VideoBytes(); known {
+			hasVideo = info.HasVideoReceiver()
+		}
+	}
+	m.restartIfFrozen(cam, cur, connected, consumers, now)
+	m.retryIfStalled(cam, hasVideo, consumers, now)
+	m.announceVideo(cam, old, cur, connected, consumers)
+}
+
+// observeGwellVideo updates the video badge for a Gwell P2P camera
+// from go2rtc's producer counters, with no state change and no stream
+// restart: gwell-proxy has its own deadman timer, and re-PUTing the
+// stream slot kicks the proxy's in-flight RTSP publish (see HealthCheck).
+// The badge still needs the byte counts so a "NO VIDEO" left by a
+// stream error clears once video flows again.
+func (m *Manager) observeGwellVideo(cam *Camera, info *go2rtcmgr.StreamInfo, now time.Time) {
+	old, cur, connected, consumers := m.foldVideo(cam, info, now)
+	m.announceVideo(cam, old, cur, connected, consumers)
+}
+
+// foldVideo reads go2rtc's stream counters and folds them into the
+// camera's video status. It returns the transition and what was read.
+func (m *Manager) foldVideo(cam *Camera, info *go2rtcmgr.StreamInfo, now time.Time) (old, cur Video, connected bool, consumers int) {
+	bytes := 0
 	if info != nil {
 		connected = info.ProducerConnected()
 		consumers = len(info.Consumers)
@@ -169,9 +195,9 @@ func (m *Manager) observeVideo(cam *Camera, info *go2rtcmgr.StreamInfo, now time
 		// doesn't say (not dialed yet, or an older go2rtc) the producer
 		// total is the honest fallback rather than reading zero as dead.
 		if vb, known := info.VideoBytes(); known {
-			bytes, hasVideo = vb, info.HasVideoReceiver()
+			bytes = vb
 		} else {
-			bytes, hasVideo = info.ProducerBytes(), connected
+			bytes = info.ProducerBytes()
 		}
 	}
 	// A browser waiting on the /ws proxy is a consumer go2rtc doesn't
@@ -179,9 +205,12 @@ func (m *Manager) observeVideo(cam *Camera, info *go2rtcmgr.StreamInfo, now time
 	if p := cam.Pullers(); p > consumers {
 		consumers = p
 	}
-	old, cur := cam.observeFlow(connected, consumers, bytes, now)
-	m.restartIfFrozen(cam, cur, connected, consumers, now)
-	m.retryIfStalled(cam, hasVideo, consumers, now)
+	old, cur = cam.observeFlow(connected, consumers, bytes, now)
+	return old, cur, connected, consumers
+}
+
+// announceVideo logs a video status change and fires the callback.
+func (m *Manager) announceVideo(cam *Camera, old, cur Video, connected bool, consumers int) {
 	if old == cur {
 		return
 	}
