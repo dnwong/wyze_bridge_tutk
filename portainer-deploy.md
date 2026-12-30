@@ -11,10 +11,27 @@ camera fixes.
 - The stack uses host networking. TUTK cameras and the doorbell need it.
 - The image is public on GHCR. No registry login is needed.
 
+## Keep the bridge in its own stack
+
+The `wyze-bridge` stack must be a separate stack in Portainer. Do not
+add this file to the Frigate stack file. Do not merge the two files.
+If you do, Docker Compose rejects the file. The YAML gets mixed up, and
+the `frigate` service lands under the top-level `volumes:` key. You get
+this error:
+
+```text
+failed to pull images of the stack: compose pull operation failed: failed to create compose project: failed to load the compose file : validating /data/compose/1/v12/docker-compose.yml: volumes.frigate additional properties 'volumes', 'environment', 'privileged', 'image', 'logging', 'devices', 'ports', 'container_name', 'restart', 'depends_on', 'shm_size' not allowed
+```
+
+If you see this error, undo your edit to the Frigate stack file. Then
+add the bridge with **Stacks -> Add stack** and a new name, for example
+`wyze-bridge`.
+
 ## Deploy in Portainer
 
 1. Open Portainer and pick your Docker host.
-2. Go to **Stacks -> Add stack**. Name it, for example `wyze-bridge`.
+2. Go to **Stacks -> Add stack**. Name it `wyze-bridge`. Do not edit the
+   `frigate` stack.
 3. Select **Web editor**. Paste the full content of `portainer-stack.yml`.
 4. Add these environment variables:
 

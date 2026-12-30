@@ -61,6 +61,10 @@ services:
       - BRIDGE_IP=${BRIDGE_IP}
       # Pin LAN IP for office_window so it streams direct, not via relay.
       - GWELL_LAN_IPS=GW_WC_80482CBEE6BE=192.168.10.77
+      # Keep the WYZEDB3 doorbell on TUTK. The bridge auto-promotes a
+      # camera to WebRTC after 5 TUTK failures. The doorbell is a TUTK
+      # camera and can get stuck on WebRTC with no video.
+      - MODEL_OVERRIDES=WYZEDB3:no_webrtc=true
       # - LOG_LEVEL=info
       # - BRIDGE_AUTH=true
       # - BRIDGE_USERNAME=${BRIDGE_USERNAME:-wyze}
