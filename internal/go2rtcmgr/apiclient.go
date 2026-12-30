@@ -47,8 +47,10 @@ func Unreachable(err error) bool {
 
 // StatusError is go2rtc answering with an error status and its reason
 // in the body ("streams: wyze: connect failed: discovery timeout"), as
-// opposed to not answering at all. Wrapped into the errors callers
-// see, so errors.As picks it out.
+// opposed to not answering at all. A 200 with an empty snapshot body
+// is also reported this way, since go2rtc does log the reason for the
+// missing frame but does not put it in the response. Wrapped into the
+// errors callers see, so errors.As picks it out.
 type StatusError struct {
 	Status int
 	Body   string
@@ -456,7 +458,18 @@ func (c *APIClient) GetSnapshot(ctx context.Context, name string) ([]byte, error
 		return nil, fmt.Errorf("get snapshot %q: %w", name, &StatusError{resp.StatusCode, strings.TrimSpace(string(body))})
 	}
 
-	return io.ReadAll(resp.Body)
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("get snapshot %q: %w", name, err)
+	}
+	// go2rtc can answer 200 with an empty body when its frame request
+	// gets no frame (for example "streams: wyze: probe: i/o timeout" in
+	// its log). An empty body is not a picture, so report it as go2rtc's
+	// failure instead of handing callers a zero-byte snapshot.
+	if len(data) == 0 {
+		return nil, fmt.Errorf("get snapshot %q: %w", name, &StatusError{resp.StatusCode, "empty snapshot"})
+	}
+	return data, nil
 }
 
 // PlayToStream redirects src into the dst stream's consumer side

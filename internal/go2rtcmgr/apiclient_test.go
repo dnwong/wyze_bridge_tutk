@@ -3,6 +3,7 @@ package go2rtcmgr
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -270,6 +271,28 @@ func TestAPIClient_GetSnapshot(t *testing.T) {
 	}
 	if len(data) != len(jpegData) {
 		t.Errorf("data length = %d, want %d", len(data), len(jpegData))
+	}
+}
+
+func TestAPIClient_GetSnapshot_EmptyBodyIsError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// go2rtc answers 200 with no bytes when it gets no frame.
+		w.Header().Set("Content-Type", "image/jpeg")
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	c := NewAPIClient(server.URL, zerolog.Nop())
+	data, err := c.GetSnapshot(context.Background(), "test_cam")
+	if err == nil {
+		t.Fatalf("GetSnapshot: expected error for empty body, got %d bytes", len(data))
+	}
+	var status *StatusError
+	if !errors.As(err, &status) {
+		t.Fatalf("GetSnapshot error = %v, want wrapped StatusError", err)
+	}
+	if status.Status != http.StatusOK || status.Body != "empty snapshot" {
+		t.Errorf("StatusError = %+v, want 200 empty snapshot", status)
 	}
 }
 
